@@ -394,6 +394,15 @@ window.loadRemoteBundleVers = async function () {
 
   const bundleVers = window.parseRemoteBundleVers(settingsObj)
   Object.assign(window._CCSettings.bundleVers, bundleVers)
+  if (!Array.isArray(window._CCSettings.remoteBundles)) {
+    window._CCSettings.remoteBundles = [];
+  }
+  for (const name of Object.keys(bundleVers)) {
+    if (name === "COMMIT_ID" || name === "codeVersion") continue;
+    if (!window._CCSettings.remoteBundles.includes(name)) {
+      window._CCSettings.remoteBundles.push(name);
+    }
+  }
   console.log('[remoteAssets] 远程版本已拉取', {
     launcher: bundleVers.launcher,
     game: bundleVers.game,
