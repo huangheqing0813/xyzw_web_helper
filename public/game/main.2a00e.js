@@ -265,7 +265,7 @@ window.xxtea = (function () {
       return data
     }
     return toUint8Array(
-      encryptUint32Array(toUint32Array(data, true), toUint32Array(fixk(key), false)),
+      encryptUintArray(toUint32Array(data, true), toUint32Array(fixk(key), false)),
       false
     )
   }
@@ -364,7 +364,7 @@ window.parseRemoteBundleVers = function (settingsObj) {
 }
 
 window.loadRemoteBundleVers = async function () {
-  const manifestUrl = `https://xxz-xyzw.hortorgames.com/login/manifest?platform=hortor&version=0.32.0-android`
+  const manifestUrl = `https://xxz-xyzw.hortorgames.com/login/manifest?platform=hortor&version=0.37.0-android`
   console.log('[remoteAssets] POST manifest', manifestUrl)
 
   const settingsRes = await fetch(
