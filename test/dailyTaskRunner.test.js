@@ -54,7 +54,7 @@ const settings = {
   bossTimes: 0,
   freeGachaEnable: false,
 };
-function fixture(progress = {}) {
+function fixture(progress = {}, Runner = DailyTaskRunner) {
   const calls = [];
   let connected = true;
   let readFailure = false;
@@ -123,7 +123,7 @@ function fixture(progress = {}) {
     },
   };
   const runner = () =>
-    new DailyTaskRunner(
+    new Runner(
       store,
       { commandDelay: 0, taskDelay: 0 },
       {
@@ -162,6 +162,117 @@ test("completed-but-unclaimed tasks only claim their configured task IDs", async
       .filter((c) => c.cmd === "task_claimdailypoint")
       .map((c) => c.params.taskId),
     [6, 7, 9],
+  );
+});
+
+test("partial batch overrides keep stored per-token settings", async () => {
+  const storage = {
+    "daily-settings:account-a": JSON.stringify({
+      arenaFormation: 1,
+      bossFormation: 1,
+      bossTimes: 0,
+      claimBottle: true,
+      payRecruit: false,
+      openBox: false,
+      arenaEnable: false,
+      claimHangUp: false,
+      claimEmail: false,
+      blackMarketPurchase: true,
+      freeGachaEnable: false,
+    }),
+  };
+  const { DailyTaskRunner: StoredSettingsRunner } = await loadModule(
+    new URL("../src/utils/dailyTaskRunner.js", import.meta.url),
+    { "@/utils/dailyTaskState": stateHelpers },
+    {
+      localStorage: { getItem: (key) => storage[key] ?? null },
+      console: { error() {} },
+    },
+  );
+
+  const skippedBlackMarket = fixture({ 12: 0, 14: 0 }, StoredSettingsRunner);
+  await skippedBlackMarket
+    .runner()
+    .run("account-a", {}, { blackMarketPurchase: false });
+  assert.equal(
+    skippedBlackMarket.calls.filter((call) => call.cmd === "store_purchase")
+      .length,
+    0,
+  );
+  assert.equal(
+    skippedBlackMarket.calls.filter((call) => call.cmd === "bottlehelper_stop")
+      .length,
+    1,
+  );
+  assert.equal(
+    skippedBlackMarket.calls.filter((call) => call.cmd === "bottlehelper_start")
+      .length,
+    1,
+  );
+  assert.equal(
+    skippedBlackMarket.calls.filter((call) => call.cmd === "bottlehelper_claim")
+      .length,
+    1,
+  );
+
+  const skippedBottle = fixture({ 12: 0, 14: 0 }, StoredSettingsRunner);
+  await skippedBottle
+    .runner()
+    .run("account-a", {}, { claimBottle: false, blackMarketPurchase: false });
+  assert.equal(
+    skippedBottle.calls.filter((call) => call.cmd === "store_purchase").length,
+    0,
+  );
+  assert.equal(
+    skippedBottle.calls.filter((call) => call.cmd === "bottlehelper_stop")
+      .length,
+    1,
+  );
+  assert.equal(
+    skippedBottle.calls.filter((call) => call.cmd === "bottlehelper_start")
+      .length,
+    1,
+  );
+  assert.equal(
+    skippedBottle.calls.filter((call) => call.cmd === "bottlehelper_claim")
+      .length,
+    0,
+  );
+
+  const stored = fixture({ 12: 0, 14: 0 }, StoredSettingsRunner);
+  await stored.runner().run("account-a");
+  assert.equal(
+    stored.calls.filter((call) => call.cmd === "store_purchase").length,
+    1,
+  );
+  assert.equal(
+    stored.calls.filter((call) => call.cmd === "bottlehelper_stop").length,
+    1,
+  );
+  assert.equal(
+    stored.calls.filter((call) => call.cmd === "bottlehelper_start").length,
+    1,
+  );
+  assert.equal(
+    stored.calls.filter((call) => call.cmd === "bottlehelper_claim").length,
+    1,
+  );
+});
+
+test("bottle reset still runs when the bottle daily task is already claimed", async () => {
+  const f = fixture();
+  await f.runner().run("account-a", {}, { ...settings, claimBottle: true });
+  assert.equal(
+    f.calls.filter((call) => call.cmd === "bottlehelper_stop").length,
+    1,
+  );
+  assert.equal(
+    f.calls.filter((call) => call.cmd === "bottlehelper_start").length,
+    1,
+  );
+  assert.equal(
+    f.calls.filter((call) => call.cmd === "bottlehelper_claim").length,
+    0,
   );
 });
 

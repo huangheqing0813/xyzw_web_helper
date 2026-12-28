@@ -185,6 +185,7 @@ export class DailyTaskRunner {
 
   loadSettings(roleId) {
     try {
+      if (typeof localStorage === "undefined") return null;
       const raw = localStorage.getItem(`daily-settings:${roleId}`);
       const defaultSettings = {
         arenaFormation: 1,
@@ -336,8 +337,10 @@ export class DailyTaskRunner {
     this.loggedTaskStates = new Map();
     this.missingConditions = new Set();
     this.throwIfInterrupted(tokenId);
-    const settings = customSettings || this.loadSettings(tokenId);
-    if (!settings) throw new Error("每日任务设置无法读取");
+    const storedSettings = this.loadSettings(tokenId);
+    if (!storedSettings && !customSettings)
+      throw new Error("每日任务设置无法读取");
+    const settings = { ...(storedSettings || {}), ...(customSettings || {}) };
     this.log("读取服务器任务配置与当前任务列表...");
     this.taskConfig = await this.loadConfig(
       {
@@ -524,30 +527,29 @@ export class DailyTaskRunner {
       });
     }
 
-    if (!isTaskCompleted(14) && settings.claimBottle) {
-      taskList.push({
-        name: "停止盐罐计时",
-        condition: 14,
-        execute: () =>
-          this.executeGameCommand(
-            tokenId,
-            "bottlehelper_stop",
-            {},
-            "停止盐罐计时",
-          ),
-      });
-      taskList.push({
-        name: "开始盐罐计时",
-        condition: 14,
-        execute: () =>
-          this.executeGameCommand(
-            tokenId,
-            "bottlehelper_start",
-            {},
-            "开始盐罐计时",
-          ),
-      });
+    // 重置盐罐计时与每日任务“收获盐罐”是否完成无关，也不受“领罐子”设置影响。
+    taskList.push({
+      name: "停止盐罐计时",
+      execute: () =>
+        this.executeGameCommand(
+          tokenId,
+          "bottlehelper_stop",
+          {},
+          "停止盐罐计时",
+        ),
+    });
+    taskList.push({
+      name: "开始盐罐计时",
+      execute: () =>
+        this.executeGameCommand(
+          tokenId,
+          "bottlehelper_start",
+          {},
+          "开始盐罐计时",
+        ),
+    });
 
+    if (!isTaskCompleted(14) && settings.claimBottle) {
       taskList.push({
         name: "领取盐罐奖励",
         condition: 14,

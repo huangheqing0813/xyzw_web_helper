@@ -39,9 +39,17 @@ function fixture({
   connectionSucceeds = true,
   runError = null,
   incomplete = 0,
+  legacyError = null,
+  onRun = null,
 } = {}) {
   const logs = [];
-  const state = { runs: 0, closed: 0, connected };
+  const state = {
+    runs: 0,
+    closed: 0,
+    connected,
+    commands: [],
+    runSettings: [],
+  };
   const context = {
     selectedTokens: { value: ["account-a"] },
     tokens: {
@@ -75,11 +83,23 @@ function fixture({
         state.closed++;
         state.connected = false;
       },
-      sendMessageWithPromise: async () => ({}),
+      sendMessageWithPromise: async (id, cmd, params, timeout) => {
+        state.commands.push({ id, cmd, params, timeout });
+        if (cmd === "legacy_claimhangup") {
+          if (legacyError) throw legacyError;
+          return {
+            reward: [{ value: 5 }],
+            role: { items: { 37007: { quantity: 12 } } },
+          };
+        }
+        return {};
+      },
     },
     DailyTaskRunner: class {
-      async run() {
+      async run(id, callbacks, settings) {
         state.runs++;
+        state.runSettings.push(settings);
+        onRun?.(context);
         if (runError) throw runError;
         return { incomplete };
       }
@@ -98,6 +118,11 @@ test("batch rate-limit failure executes once and preserves another caller's conn
   await f.startBatch();
   assert.equal(f.state.runs, 1);
   assert.equal(f.state.closed, 0);
+  assert.equal(
+    f.state.commands.filter((command) => command.cmd === "legacy_claimhangup")
+      .length,
+    0,
+  );
   assert.equal(f.context.connectionQueue.active, 1);
   assert.equal(f.context.tokenStatus.value["account-a"], "failed");
   assert.equal(f.context.isRunning.value, false);
@@ -119,6 +144,79 @@ test("batch releases the new connection it owns and respects the runner's pendin
   assert.equal(f.state.closed, 1);
   assert.equal(f.context.connectionQueue.active, 1);
   assert.equal(f.context.tokenStatus.value["account-a"], "pending");
+});
+
+test("batch daily run also claims legacy fragments on the same connection", async () => {
+  const f = fixture({ connected: false, incomplete: 1 });
+  await f.startBatch();
+  assert.equal(f.state.runs, 1);
+  assert.deepEqual(
+    f.state.commands
+      .filter((command) => command.cmd === "legacy_claimhangup")
+      .map((command) => command.cmd),
+    ["legacy_claimhangup"],
+  );
+  assert.equal(
+    f.state.commands.find((command) => command.cmd === "legacy_claimhangup").id,
+    "account-a",
+  );
+  assert.equal(f.state.closed, 1);
+  assert.equal(f.context.connectionQueue.active, 1);
+  assert.equal(f.context.tokenStatus.value["account-a"], "pending");
+  assert.ok(f.logs.some((log) => log.message.includes("成功领取功法残卷5")));
+});
+
+test("stop during daily tasks prevents the attached legacy claim", async () => {
+  const f = fixture({
+    connected: false,
+    onRun(context) {
+      context.shouldStop.value = true;
+    },
+  });
+  await f.startBatch();
+  assert.equal(f.state.runs, 1);
+  assert.equal(
+    f.state.commands.filter((command) => command.cmd === "legacy_claimhangup")
+      .length,
+    0,
+  );
+  assert.equal(f.state.closed, 1);
+});
+
+test("legacy claim failure is logged without failing completed daily tasks", async () => {
+  const f = fixture({ connected: false, legacyError: new Error("timeout") });
+  await f.startBatch();
+  assert.equal(f.state.runs, 1);
+  assert.equal(
+    f.state.commands.filter((command) => command.cmd === "legacy_claimhangup")
+      .length,
+    1,
+  );
+  assert.equal(f.context.tokenStatus.value["account-a"], "completed");
+  assert.equal(f.state.closed, 1);
+  assert.ok(
+    f.logs.some(
+      (log) => log.type === "error" && log.message.includes("领取功法残卷失败"),
+    ),
+  );
+});
+
+test("daily run overrides only the requested settings", async () => {
+  const f = fixture();
+  await f.startBatch({ blackMarketPurchase: false });
+  assert.deepEqual(JSON.parse(JSON.stringify(f.state.runSettings)), [
+    { blackMarketPurchase: false },
+  ]);
+
+  const g = fixture();
+  await g.startBatch({ claimBottle: false, blackMarketPurchase: false });
+  assert.deepEqual(JSON.parse(JSON.stringify(g.state.runSettings)), [
+    { claimBottle: false, blackMarketPurchase: false },
+  ]);
+
+  const h = fixture();
+  await h.startBatch();
+  assert.deepEqual(h.state.runSettings, [null]);
 });
 
 test("stop while waiting for a connection slot does not acquire a slot", async () => {

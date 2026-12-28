@@ -92,7 +92,7 @@
           >
             <n-button
               type="primary"
-              @click="startBatch"
+              @click="startBatch()"
               :disabled="isRunning || selectedTokens.length === 0"
               size="medium"
             >
@@ -322,6 +322,27 @@
           <n-tabs v-model:value="activeBatchTab" type="line" animated>
             <n-tab-pane name="daily" tab="日常">
               <n-space>
+                <n-button
+                  size="small"
+                  @click="startBatchWithoutBlackMarket"
+                  :disabled="isRunning || selectedTokens.length === 0"
+                >
+                  开始执行（不购买黑市）
+                </n-button>
+                <n-button
+                  size="small"
+                  @click="startBatchWithoutBottle"
+                  :disabled="isRunning || selectedTokens.length === 0"
+                >
+                  开始执行（不领取罐子）
+                </n-button>
+                <n-button
+                  size="small"
+                  @click="startBatchWithoutBlackMarketAndBottle"
+                  :disabled="isRunning || selectedTokens.length === 0"
+                >
+                  开始执行（不购买黑市&不领取罐子）
+                </n-button>
                 <n-button
                   size="small"
                   @click="claimHangUpRewards"
@@ -6228,8 +6249,15 @@ const onFootballPickChange = async (val) => {
   await batchFootballBet(val);
 };
 
-const startBatch = async () => {
+const startBatch = async (options = {}) => {
   if (isRunning.value || selectedTokens.value.length === 0) return;
+  const settingOverrides = {};
+  if (options && typeof options === "object") {
+    if (options.blackMarketPurchase === false)
+      settingOverrides.blackMarketPurchase = false;
+    if (options.claimBottle === false) settingOverrides.claimBottle = false;
+  }
+  const hasSettingOverrides = Object.keys(settingOverrides).length > 0;
 
   isRunning.value = true;
   shouldStop.value = false;
@@ -6269,17 +6297,62 @@ const startBatch = async () => {
         commandDelay: batchSettings.commandDelay,
         taskDelay: batchSettings.taskDelay,
       });
-      const result = await runner.run(tokenId, {
-        shouldStop: () => shouldStop.value,
-        onLog: (log) =>
-          addLog({ ...log, message: `${token.name}: ${log.message}` }),
-        onProgress: (progress) =>
+      const result = await runner.run(
+        tokenId,
+        {
+          shouldStop: () => shouldStop.value,
+          onLog: (log) =>
+            addLog({ ...log, message: `${token.name}: ${log.message}` }),
+          onProgress: (progress) =>
+            addLog({
+              time: new Date().toLocaleTimeString(),
+              message: `${token.name}: 服务器每日任务完成并领奖 ${progress}%`,
+              type: "info",
+            }),
+        },
+        hasSettingOverrides ? settingOverrides : null,
+      );
+      if (!shouldStop.value) {
+        const connectionStatus = tokenStore.getWebSocketStatus?.(tokenId);
+        if (!connectionStatus || connectionStatus === "connected") {
+          try {
+            addLog({
+              time: new Date().toLocaleTimeString(),
+              message: `${token.name}: 开始领取功法残卷`,
+              type: "info",
+            });
+            const legacyResponse = await tokenStore.sendMessageWithPromise(
+              tokenId,
+              "legacy_claimhangup",
+              {},
+              5000,
+            );
+            const reward = legacyResponse?.reward?.[0]?.value;
+            const total = legacyResponse?.role?.items?.[37007]?.quantity;
+            const legacyMessage =
+              reward !== undefined || total !== undefined
+                ? `成功领取功法残卷${reward ?? 0}，共有${total ?? 0}个`
+                : "功法残卷领取完成";
+            addLog({
+              time: new Date().toLocaleTimeString(),
+              message: `${token.name}: ${legacyMessage}`,
+              type: "success",
+            });
+          } catch (error) {
+            addLog({
+              time: new Date().toLocaleTimeString(),
+              message: `${token.name}: 领取功法残卷失败: ${error.message || "未知错误"}`,
+              type: "error",
+            });
+          }
+        } else {
           addLog({
             time: new Date().toLocaleTimeString(),
-            message: `${token.name}: 服务器每日任务完成并领奖 ${progress}%`,
-            type: "info",
-          }),
-      });
+            message: `${token.name}: 连接已断开，跳过领取功法残卷`,
+            type: "warning",
+          });
+        }
+      }
       tokenStatus.value[tokenId] = result.incomplete ? "pending" : "completed";
       addLog({
         time: new Date().toLocaleTimeString(),
@@ -6327,6 +6400,14 @@ const startBatch = async () => {
     message.warning("本轮结束，仍有未完成任务，可再次开始继续");
   else message.success("批量任务执行结束");
 };
+
+const startBatchWithoutBlackMarket = () =>
+  startBatch({ blackMarketPurchase: false });
+
+const startBatchWithoutBottle = () => startBatch({ claimBottle: false });
+
+const startBatchWithoutBlackMarketAndBottle = () =>
+  startBatch({ blackMarketPurchase: false, claimBottle: false });
 
 const stopBatch = () => {
   shouldStop.value = true;
