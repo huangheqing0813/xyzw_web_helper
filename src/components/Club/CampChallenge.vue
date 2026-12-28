@@ -1489,6 +1489,7 @@ import {
   legacycolor,
   LINEUP_RULES,
 } from "@/utils/HeroList";
+import { downloadCanvasAsImage } from "@/utils/imageExport";
 
 /**
  * 格式化战力数值为可读的字符串（如 1.23亿、45.6万）
@@ -3505,13 +3506,10 @@ const handleExportImage = async () => {
       logging: false,
     });
 
-    const url = canvas.toDataURL("image/png");
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `营地挑战阵容_${
-      selectedSide.value === "opponent" ? "敌方" : "我方"
-    }.png`;
-    link.click();
+    downloadCanvasAsImage(
+      canvas,
+      `营地挑战阵容_${selectedSide.value === "opponent" ? "敌方" : "我方"}.png`,
+    );
     message.success("长图导出成功！");
   } catch (err: any) {
     message.error(`导出长图失败: ${err.message}`);
