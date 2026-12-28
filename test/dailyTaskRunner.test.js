@@ -461,7 +461,7 @@ test("unchanged formations are not queried again just to restore them", async ()
   );
 });
 
-test("hang-up resumes from the server deficit and never substitutes share commands", async () => {
+test("hang-up resumes from the server deficit and claims again after completion", async () => {
   const f = fixture({ 5: 3 });
   const send = f.store.sendMessageWithPromise;
   f.store.sendMessageWithPromise = async (...args) => {
@@ -491,7 +491,31 @@ test("hang-up resumes from the server deficit and never substitutes share comman
   await f.runner().run("account-a", {}, { ...settings, claimHangUp: true });
   assert.equal(
     f.calls.filter((c) => c.cmd === "system_claimhangupreward").length,
-    0,
+    1,
+  );
+});
+
+test("claimed hang-up daily task still performs one hang-up claim per run", async () => {
+  const f = fixture();
+  await f.runner().run("account-a", {}, { ...settings, claimHangUp: true });
+  assert.equal(
+    f.calls.filter((c) => c.cmd === "system_claimhangupreward").length,
+    1,
+  );
+  f.calls.length = 0;
+  await f.runner().run("account-a", {}, { ...settings, claimHangUp: true });
+  assert.equal(
+    f.calls.filter((c) => c.cmd === "system_claimhangupreward").length,
+    1,
+  );
+});
+
+test("claimable hang-up daily task claims rewards without waiting for task completion", async () => {
+  const f = fixture({ 5: 5 });
+  await f.runner().run("account-a", {}, { ...settings, claimHangUp: true });
+  assert.equal(
+    f.calls.filter((c) => c.cmd === "system_claimhangupreward").length,
+    1,
   );
 });
 

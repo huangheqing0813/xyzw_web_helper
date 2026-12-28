@@ -437,12 +437,20 @@ export class DailyTaskRunner {
       }
     }
 
-    if (!isTaskCompleted(5) && settings.claimHangUp) {
-      const remaining = this.getTaskState(5).remaining;
-      for (let i = 0; i < remaining; i++) {
+    // Claiming accumulated hang-up rewards is required even after the daily
+    // task and its points are completed; only the extra claims needed to fill
+    // the daily task counter depend on server progress.
+    if (settings.claimHangUp) {
+      const hangUpState = this.getTaskState(5);
+      const hangUpPending = hangUpState.status === "pending";
+      const claimCount = hangUpPending ? hangUpState.remaining : 1;
+      for (let i = 0; i < claimCount; i++) {
+        const claimName = hangUpPending
+          ? `领取挂机奖励 ${i + 1}/${claimCount}`
+          : "领取挂机奖励";
         taskList.push({
-          name: `领取挂机奖励 ${i + 1}/${remaining}`,
-          condition: 5,
+          name: claimName,
+          ...(hangUpPending ? { condition: 5 } : {}),
           execute: async () => {
             const interval = this.taskConfig.hangUpClaimInterval;
             if (interval) {
@@ -461,7 +469,7 @@ export class DailyTaskRunner {
               tokenId,
               "system_claimhangupreward",
               {},
-              `领取挂机奖励 ${i + 1}/${remaining}`,
+              claimName,
             );
           },
         });
