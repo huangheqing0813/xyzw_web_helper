@@ -193,6 +193,7 @@
         :bordered="false"
         size="small"
         striped
+        flex-height
         :scroll-x="1400"
         class="members-data-table"
       />
@@ -2590,6 +2591,8 @@ watch(selectedTokenId, (newTokenId, oldTokenId) => {
   width: 100%;
   min-width: 0;
   max-width: 100%;
+  /* 与样式一一致：限制在父级剩余高度内，让表格主体出现纵向滚动条 */
+  height: 100%;
 }
 
 :deep(.members-data-table .n-data-table-wrapper) {
